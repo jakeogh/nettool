@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import os
 import random
 import socket
 import struct
@@ -183,6 +184,9 @@ def download_file(
         local_filename = destination_dir / url.split("/")[-1]
         if force:
             local_filename.unlink(missing_ok=True)
+        elif local_filename.exists():
+            eprint("skipping download, file exists:", local_filename.as_posix())
+            return local_filename
 
     eprint(f"{destination_dir=}")
     ic(proxy_dict)
@@ -195,26 +199,27 @@ def download_file(
     r.raise_for_status()
 
     if local_filename:
+        # the final name appears only once the file is whole, so an
+        # interrupted download is never mistaken for one that finished
+        partial = local_filename.with_name(local_filename.name + ".part")
         total = int(r.headers.get("content-length", 0))
         byte_count = 0
         started = time.monotonic()
-        try:
-            with open(local_filename, "bx") as fh:
-                for chunk in r.iter_content(chunk_size=1024 * 1024):
-                    if chunk:
-                        fh.write(chunk)
-                        byte_count += len(chunk)
-                        if progress:
-                            _write_progress(
-                                byte_count=byte_count,
-                                total=total,
-                                started=started,
-                            )
-            if progress:
-                sys.stderr.write("\n")
-                sys.stderr.flush()
-        except FileExistsError:
-            eprint("skipping download, file exists:", local_filename.as_posix())
+        with open(partial, "wb") as fh:
+            for chunk in r.iter_content(chunk_size=1024 * 1024):
+                if chunk:
+                    fh.write(chunk)
+                    byte_count += len(chunk)
+                    if progress:
+                        _write_progress(
+                            byte_count=byte_count,
+                            total=total,
+                            started=started,
+                        )
+        if progress:
+            sys.stderr.write("\n")
+            sys.stderr.flush()
+        os.replace(partial, local_filename)
         r.close()
         return local_filename
 
