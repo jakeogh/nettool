@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import errno
 import os
 import random
 import socket
@@ -99,11 +100,14 @@ def get_public_dns_server() -> str:
 def internet_available() -> bool:
     host = get_public_dns_server()
     try:
-        socket.setdefaulttimeout(3)
-        socket.socket(socket.AF_INET, socket.SOCK_STREAM).connect((host, 53))
-        return True
-    except socket.error:
+        with socket.create_connection((host, 53), timeout=3):
+            return True
+    except (ConnectionError, TimeoutError):
         return False
+    except OSError as e:
+        if e.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN):
+            return False
+        raise
 
 
 def get_default_gateway():
@@ -124,17 +128,16 @@ def get_default_gateway_linux() -> None | str:
 
 
 def tcp_port_in_use(port: int) -> bool:
+    """True when a server could not listen on port on localhost."""
     assert isinstance(port, int)
-    for line in hs.Command("netstat")("-a", "-n", "-l"):
-        if line.startswith("tcp"):
-            if f":{port}" in line:
-                ic(line)
-                return True
-
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        _result = s.connect_ex(("localhost", port)) == 0
-        ic(port, _result)
-        return _result
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError as e:
+            if e.errno == errno.EADDRINUSE:
+                return True
+            raise
+    return False
 
 
 def get_ip_addresses_for_interface(interface: str) -> list[str]:
