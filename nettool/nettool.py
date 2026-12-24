@@ -20,7 +20,10 @@ from retry_on_exception import retry_on_exception
 
 signal(SIGPIPE, SIG_DFL)
 
-_ip = hs.Command("ip")
+
+def _ip(*args: str):
+    # looked up per call: importing nettool must not require iproute2
+    return hs.Command("ip")(*args)
 
 
 class AliasExistsError(ValueError):
